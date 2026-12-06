@@ -1,198 +1,169 @@
-#  AI Financial Analysis Assistant
+# 💬 AI Financial Advisor Chatbot
 
-An AI-powered financial analysis assistant built using **LangGraph**, **LangChain**, **Groq Llama 3.3**, and **Streamlit**. The application leverages a **ReAct AI agent** to intelligently invoke financial analysis tools, retrieve live market data from Yahoo Finance, and maintain persistent conversation memory across multiple sessions.
+An AI stock-analysis assistant built with **LangGraph / LangChain**, **Groq GPT-OSS 120B** and **Streamlit**.
+A tool-calling agent decides which market-data tools to run, pulls live data from Yahoo Finance,
+and explains the results in plain language. Chats are saved in SQLite, so they survive restarts.
 
----
-
-##  Features
-
--  Real-time stock price retrieval
--  5-day stock trend analysis
--  Company valuation metrics
-  - Trailing P/E Ratio
-  - Forward P/E Ratio
-  - Market Capitalization
--  ReAct AI Agent powered by LangGraph
--  Persistent conversation memory using LangGraph + SQLite
--  Multi-session chat support
--  Streaming AI responses
--  Interactive Streamlit interface
+> For information and education only — not financial advice.
 
 ---
 
-##  Tech Stack
+## Features
+
+- **8 market-data tools** the agent can call:
+  | Tool | What it returns |
+  |---|---|
+  | `search_ticker` | Ticker symbols for a company name ("Tata Motors" → `TATAMOTORS.NS`) |
+  | `check_stock_price_and_trend` | Last close, 1-day change, 5-day trend |
+  | `get_company_valuation_metrics` | P/E, forward P/E, PEG, P/B, market cap, EPS, dividend yield, 52-week range, analyst target |
+  | `get_price_history` | Return, high/low, volatility and max drawdown over 1mo–5y |
+  | `get_technical_indicators` | SMA 20/50/200, RSI(14), MACD |
+  | `get_financial_health` | Revenue/earnings growth, margins, ROE, debt/equity, free cash flow |
+  | `compare_stocks` | Side-by-side table for 2–5 tickers |
+  | `get_stock_news` | Latest headlines |
+- **US and Indian stocks** (`.NS` / `.BO`), with the right currency
+- **Price charts** under each answer for the tickers the agent looked up
+- **Streaming answers** with a live "fetching data…" status
+- **Persistent multi-chat memory** (LangGraph + SQLite): titled chats, new chat, delete chat
+- **Private per-visitor history** on a public deployment (each visitor gets an id in the URL)
+- **Guardrails**: system prompt (no made-up numbers, no personal buy/sell calls), history trimming,
+  a cap on tool-call loops, caching of Yahoo Finance calls, friendly error messages
+- **Tests** with mocked market data and a scripted LLM (no API key or network needed)
+
+---
+
+## Tech stack
 
 | Category | Technologies |
-|----------|--------------|
-| Language | Python |
-| AI Framework | LangGraph, LangChain |
-| LLM | Groq (Llama 3.3 70B Versatile) |
+|---|---|
+| Language | Python 3.10+ |
+| Agent framework | LangChain `create_agent` (LangGraph runtime), middleware |
+| LLM | Groq — GPT-OSS 120B |
 | Frontend | Streamlit |
-| Financial Data | yfinance (Yahoo Finance) |
-| Database | SQLite |
-| Memory | LangGraph SqliteSaver |
+| Market data | yfinance (Yahoo Finance), pandas |
+| Memory | SQLite via `langgraph-checkpoint-sqlite` |
+| Tests | pytest |
 
 ---
 
-##  System Architecture
+## Architecture
 
 ```text
-                    User
-                     │
-                     ▼
-               Streamlit UI
-                     │
-                     ▼
-        LangGraph ReAct Agent
-                     │
-      ┌──────────────┴──────────────┐
-      ▼                             ▼
- Financial Analysis Tools      SQLite Memory
-      │
-      ▼
- Yahoo Finance (yfinance API)
+              User (browser)
+                    │
+                    ▼
+            Streamlit UI (app.py) ──── price charts (yfinance)
+                    │
+                    ▼
+   LangChain agent (financial_advisor_backend.py)
+   system prompt · history trimming · call limit
+          │                         │
+          ▼                         ▼
+   8 market-data tools        SQLite checkpointer
+          │                  (finance_agent_memory.db)
+          ▼
+   Yahoo Finance (yfinance, cached 5 min)
 ```
 
 ---
 
-##  Project Structure
+## Project structure
 
 ```text
-Financial-Analysis-Assistant/
-│
-├── app.py                         # Streamlit frontend
-├── financial_advisor_backend.py   # LangGraph agent & financial tools
-├── finance_agent_memory.db        # SQLite conversation memory
+financial-advisor-chatbot/
+├── app.py                          # Streamlit frontend
+├── financial_advisor_backend.py    # Agent, tools, memory
 ├── requirements.txt
-├── .env.example
-└── README.md
+├── .env.example                    # copy to .env and add your Groq key
+├── .streamlit/secrets.toml.example # what to paste into Streamlit Cloud secrets
+└── tests/
+    ├── conftest.py                 # fake market data + scripted LLM
+    └── test_backend.py
 ```
 
 ---
 
-##  Installation
-
-### 1. Clone the repository
+## Run locally
 
 ```bash
-git clone https://github.com/your-username/Financial-Analysis-Assistant.git
-cd Financial-Analysis-Assistant
-```
+git clone https://github.com/<your-username>/financial-advisor-chatbot.git
+cd financial-advisor-chatbot
 
-### 2. Create a virtual environment
-
-```bash
 python -m venv venv
-```
+# Windows:      venv\Scripts\activate
+# Linux/macOS:  source venv/bin/activate
 
-Windows
-
-```bash
-venv\Scripts\activate
-```
-
-Linux/macOS
-
-```bash
-source venv/bin/activate
-```
-
-### 3. Install dependencies
-
-```bash
 pip install -r requirements.txt
-```
 
-### 4. Configure environment variables
+cp .env.example .env          # Windows: copy .env.example .env
+# then edit .env and set GROQ_API_KEY (free key: https://console.groq.com/keys)
 
-Create a `.env` file in the project root.
-
-```env
-GROQ_API_KEY=your_groq_api_key
-```
-
-### 5. Run the application
-
-```bash
 streamlit run app.py
 ```
 
+Run the tests:
+
+```bash
+pip install pytest
+pytest -q
+```
+
 ---
 
-##  Example Queries
+## Deploy (free) on Streamlit Community Cloud
+
+1. Push this folder to a GitHub repository (do **not** commit `.env`; it's in `.gitignore`).
+2. Go to <https://share.streamlit.io>, sign in with GitHub, click **Create app** → **Deploy a public app from GitHub**.
+3. Pick the repo and branch, set **Main file path** to `app.py`, and choose a custom URL if you like.
+4. Open **Advanced settings**, pick Python 3.12, and paste into **Secrets**:
+   ```toml
+   GROQ_API_KEY = "your_groq_api_key"
+   ```
+5. Click **Deploy**. Your app will be live at `https://<your-subdomain>.streamlit.app`.
+
+Notes: the SQLite file on Streamlit Cloud is reset when the app restarts or redeploys, and free apps
+go to sleep after a while without visitors (the first visitor wakes them up).
+
+---
+
+## Example questions
 
 - Analyze AAPL
-- Show the current price of NVDA
-- What is the valuation of TSLA?
-- Compare AAPL and MSFT
-- Is GOOGL overvalued?
-- Show the 5-day trend for META
+- Compare MSFT, GOOGL and META
+- Is TSLA overvalued?
+- How has RELIANCE.NS done over the last year?
+- What's the RSI and 50-day average for NVDA?
+- Any recent news on INFY.NS?
 
 ---
 
-##  How It Works
+## Screenshots
 
-1. The user submits a financial query through the Streamlit interface.
-2. The LangGraph ReAct agent determines whether external financial tools are required.
-3. Appropriate tools fetch live market data using Yahoo Finance.
-4. The LLM analyzes the retrieved data and generates a natural-language response.
-5. Chat history is stored in SQLite using LangGraph's checkpointing mechanism, enabling persistent multi-session conversations.
-
----
-
-##  Screenshots
-
-### Home Screen
-
+### Home screen
 <img width="959" alt="Home" src="https://github.com/user-attachments/assets/a25e7e0d-010f-4d46-941b-23574d06c5bb" />
 
-### Company Valuation
-
+### Company valuation
 <img width="953" alt="Valuation" src="https://github.com/user-attachments/assets/594580a5-256e-49c4-b49f-2b0246f03f1b" />
 
-### Stock Trend Analysis
-
+### Stock trend analysis
 <img width="956" alt="Trend Analysis" src="https://github.com/user-attachments/assets/2171c7aa-d47d-4df1-9953-f73c44594794" />
 
-### Persistent Conversation Memory
-
+### Persistent conversation memory
 <img width="959" alt="Memory" src="https://github.com/user-attachments/assets/28bbadde-d457-4ae9-b6ef-9e695d7711f8" />
 
 ---
 
-##  Future Improvements
+## Roadmap
 
--  Technical indicators (RSI, MACD, SMA)
--  News sentiment analysis
--  Portfolio performance tracking
--  Portfolio risk analysis
--  Interactive stock comparison dashboard
--  PDF investment reports
--  Watchlist management
--  Support for multiple LLM providers
+- Portfolio tracker (holdings, P&L, allocation, risk)
+- Watchlists with price alerts
+- News sentiment scoring
+- PDF report export
+- Model fallback when Groq rate-limits (e.g. a smaller Llama model)
+- User accounts instead of URL-based session ids
 
 ---
 
-##  Key Concepts Demonstrated
+## Acknowledgements
 
-- AI Agents with LangGraph
-- ReAct Agent Architecture
-- Tool Calling
-- LLM Integration
-- Persistent Memory
-- Function Calling
-- Streamlit Application Development
-- Financial Data Analysis
-- SQLite Persistence
-
----
-
----
-
-##  Acknowledgements
-
-- LangGraph
-- LangChain
-- Groq
-- Streamlit
-- Yahoo Finance (yfinance)
+LangChain · LangGraph · Groq · Streamlit · yfinance
